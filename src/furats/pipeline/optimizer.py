@@ -185,6 +185,7 @@ def optimize_resume(
     run_id: str | None = None,
     company_hidden_skills: list[str] | None = None,
     company_headlines: list[str] | None = None,
+    company_tech_stack_summary: str = "",
 ) -> OptimizationResult:
     """Transform resume coherently for explicit, hidden, and company-profile keywords and verify across 6 ATS engines."""
     rid = run_id or uuid.uuid4().hex[:10]
@@ -236,9 +237,15 @@ def optimize_resume(
 
     company_hint = ""
     if company_headlines:
-        company_hint = (
-            f"\nTARGET COMPANY EMPLOYEE HEADLINES (align resume headline & positioning naturally):\n"
+        company_hint += (
+            "\nTARGET COMPANY EMPLOYEE HEADLINES (align resume headline & positioning naturally):\n"
             + "\n".join(f"- {h}" for h in company_headlines[:6])
+            + "\n"
+        )
+    if company_tech_stack_summary and company_tech_stack_summary.strip():
+        company_hint += (
+            "\nINVESTIGATED COMPANY TECH STACK (incorporate truthful overlap naturally where grounded in candidate experience):\n"
+            + company_tech_stack_summary.strip()[:900]
             + "\n"
         )
 

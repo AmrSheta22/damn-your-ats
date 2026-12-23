@@ -1,9 +1,10 @@
 """Zero-token public LinkedIn employee search, skill matching, and hidden-job discovery.
 
 Search backends:
-1. DuckDuckGo (ddgs) — primary free public web search (zero LLM tokens, no API key required).
-2. Google Custom Search JSON API — optional when GOOGLE_CSE_CX + GOOGLE_CSE_API_KEY are configured.
-3. LinkedIn API hook — optional placeholder for approved official/partner LinkedIn API tokens.
+1. Tavily Search API — primary when TAVILY_API_KEY is configured (LinkedIn profile search + tech-stack investigation).
+2. LinkedIn API hook — optional placeholder for approved official/partner LinkedIn API tokens.
+3. Google Custom Search JSON API — optional when GOOGLE_CSE_CX + GOOGLE_CSE_API_KEY are configured.
+4. DuckDuckGo (ddgs) — zero-cost fallback public web search (no API key required).
 """
 
 from __future__ import annotations
@@ -97,6 +98,9 @@ class CompanySearchResult(BaseModel):
     profiles: list[LinkedInProfileHit] = Field(default_factory=list)
     hidden_skills: list[HiddenSkillItem] = Field(default_factory=list)
     hidden_jobs: list[HiddenJobInsight] = Field(default_factory=list)
+    tech_stack_summary: str = ""
+    tech_stack_skills: list[str] = Field(default_factory=list)
+    tech_stack_sources: list[dict[str, str]] = Field(default_factory=list)
     search_queries: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     llm_tokens_used: int = 0
@@ -117,6 +121,55 @@ class BaseSearchProvider(ABC):
     @abstractmethod
     def search(self, query: str, max_results: int = 8) -> list[RawSearchHit]:
         ...
+
+
+class TavilySearchProvider(BaseSearchProvider):
+    """Primary web search & tech-stack research backend via Tavily REST API."""
+
+    name = "tavily"
+
+    def __init__(self, api_key: str = "") -> None:
+        self.api_key = (api_key or os.getenv("TAVILY_API_KEY") or "").strip()
+
+    def is_available(self) -> bool:
+        return bool(self.api_key)
+
+    def _call_api(self, query: str, max_results: int = 8, include_answer: bool = False) -> tuple[list[RawSearchHit], str]:
+        if not self.is_available():
+            return ([], "")
+        payload = {
+            "api_key": self.api_key,
+            "query": query,
+            "search_depth": "basic",
+            "include_answer": include_answer,
+            "max_results": max(1, min(10, int(max_results))),
+        }
+        with httpx.Client(timeout=12.0) as client:
+            r = client.post("https://api.tavily.com/search", json=payload)
+        if r.status_code != 200:
+            raise RuntimeError(f"Tavily HTTP {r.status_code}: {r.text[:160]}")
+        data = r.json()
+        hits: list[RawSearchHit] = []
+        for item in data.get("results", []):
+            url = (item.get("url") or "").strip()
+            if url:
+                hits.append(
+                    RawSearchHit(
+                        title=(item.get("title") or "").strip(),
+                        url=url,
+                        snippet=(item.get("content") or item.get("snippet") or "").strip(),
+                        provider=self.name,
+                    )
+                )
+        answer = (data.get("answer") or "").strip() if include_answer else ""
+        return (hits, answer)
+
+    def search(self, query: str, max_results: int = 8) -> list[RawSearchHit]:
+        hits, _ = self._call_api(query, max_results=max_results, include_answer=False)
+        return hits
+
+    def search_with_answer(self, query: str, max_results: int = 5) -> tuple[list[RawSearchHit], str]:
+        return self._call_api(query, max_results=max_results, include_answer=True)
 
 
 class DuckDuckGoSearchProvider(BaseSearchProvider):
@@ -363,6 +416,7 @@ def _select_providers(
     if custom_providers is not None:
         return custom_providers
     all_providers: dict[str, BaseSearchProvider] = {
+        "tavily": TavilySearchProvider(),
         "linkedin_api": LinkedInAPIProvider(),
         "google_cse": GoogleCSESearchProvider(),
         "duckduckgo": DuckDuckGoSearchProvider(),
@@ -371,7 +425,7 @@ def _select_providers(
     if mode in all_providers:
         p = all_providers[mode]
         return [p] if p.is_available() else []
-    order = ("linkedin_api", "google_cse", "duckduckgo")
+    order = ("tavily", "linkedin_api", "google_cse", "duckduckgo")
     return [all_providers[name] for name in order if all_providers[name].is_available()]
 
 
@@ -425,6 +479,39 @@ def _normalize_skill_label(skill: str) -> str:
     return special.get(low, skill.strip().title())
 
 
+def _investigate_company_tech_stack(
+    providers: list[BaseSearchProvider],
+    company: str,
+    warnings: list[str],
+    timeout_seconds: float = 12.0,
+) -> tuple[str, list[RawSearchHit], str, list[str]]:
+    """Query Tavily (or fallback search provider) to investigate the company's public tech stack."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
+    query = f'"{company}" engineering tech stack backend infrastructure architecture'
+    used: list[str] = []
+    for prov in providers:
+        if prov.name == "linkedin_api":
+            continue
+        pool = ThreadPoolExecutor(max_workers=1)
+        if hasattr(prov, "search_with_answer"):
+            fut = pool.submit(prov.search_with_answer, query, 5)
+        else:
+            fut = pool.submit(lambda q=query: (prov.search(q, 5), ""))
+        try:
+            hits, answer = fut.result(timeout=timeout_seconds)
+            if hits or answer:
+                used.append(prov.name)
+                return (query, hits, answer, used)
+        except FuturesTimeoutError:
+            warnings.append(f"Tech-stack search via '{prov.name}' timed out after {int(timeout_seconds)}s.")
+        except Exception as exc:
+            warnings.append(f"Tech-stack search via '{prov.name}' failed: {str(exc)[:140]}")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+    return (query, [], "", used)
+
+
 def analyze_company_employees_and_hidden_jobs(
     company_name: str,
     jd_text: str,
@@ -435,6 +522,7 @@ def analyze_company_employees_and_hidden_jobs(
     always_expand_skills: bool = True,
     provider_mode: str = "auto",
     search_providers: list[BaseSearchProvider] | None = None,
+    investigate_tech_stack: bool = True,
 ) -> CompanySearchResult:
     """Search public LinkedIn profiles for a company, match skills to the JD, and surface hidden jobs."""
     company = (company_name or "").strip()
@@ -562,7 +650,31 @@ def analyze_company_employees_and_hidden_jobs(
     title_matches_count = sum(1 for p in profiles if p.title_match)
     skill_matches_count = sum(1 for p in profiles if not p.title_match)
 
-    # --- Hidden Company Skills (present on company employees, missing from JD) ---
+    # --- Tier 3: Company tech-stack investigation (Tavily answer + engineering blogs/stack docs) ---
+    tech_stack_summary = ""
+    tech_stack_sources: list[dict[str, str]] = []
+    tech_stack_skills_raw: list[str] = []
+    if investigate_tech_stack:
+        ts_query, ts_hits, ts_answer, ts_used = _investigate_company_tech_stack(providers, company, warnings)
+        queries_run.append(ts_query)
+        providers_used.update(ts_used)
+        ts_blob_parts = [ts_answer] if ts_answer else []
+        for hit in ts_hits[:4]:
+            tech_stack_sources.append({
+                "title": hit.title[:120],
+                "url": hit.url,
+                "snippet": hit.snippet[:260],
+            })
+            ts_blob_parts.append(f"{hit.title} {hit.snippet}")
+        tech_stack_summary = ts_answer.strip() or (
+            ts_hits[0].snippet[:320].strip() if ts_hits else ""
+        )
+        if ts_blob_parts:
+            tech_stack_skills_raw = find_catalog_skills(" ".join(ts_blob_parts))
+
+    tech_stack_skills = [_normalize_skill_label(s) for s in tech_stack_skills_raw]
+
+    # --- Hidden Company Skills (present on company employees or public tech stack, missing from JD) ---
     hidden_skill_counter: Counter[str] = Counter()
     hidden_skill_titles: dict[str, set[str]] = defaultdict(set)
     for prof in profiles:
@@ -571,6 +683,13 @@ def analyze_company_employees_and_hidden_jobs(
             hidden_skill_counter[sk] += 1
             if role_lbl:
                 hidden_skill_titles[sk].add(role_lbl)
+
+    for raw_sk in tech_stack_skills_raw:
+        if raw_sk.lower() in jd_skills_low or any(a.lower() in jd_skills_low for a in get_aliases_for_term(raw_sk)):
+            continue
+        sk_lbl = _normalize_skill_label(raw_sk)
+        hidden_skill_counter[sk_lbl] += 1
+        hidden_skill_titles[sk_lbl].add("Company Tech Stack")
 
     hidden_skills: list[HiddenSkillItem] = []
     for sk, freq in hidden_skill_counter.most_common(18):
@@ -642,6 +761,9 @@ def analyze_company_employees_and_hidden_jobs(
         profiles=profiles,
         hidden_skills=hidden_skills,
         hidden_jobs=hidden_jobs,
+        tech_stack_summary=tech_stack_summary,
+        tech_stack_skills=tech_stack_skills,
+        tech_stack_sources=tech_stack_sources,
         search_queries=queries_run,
         warnings=warnings,
         llm_tokens_used=0,

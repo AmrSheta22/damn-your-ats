@@ -28,6 +28,8 @@ from furats.pipeline.optimizer import optimize_resume
 from furats.scheduler.health_monitor import APIHealthMonitor
 
 settings = get_settings()
+if settings.tavily_api_key and not os.getenv("TAVILY_API_KEY"):
+    os.environ["TAVILY_API_KEY"] = settings.tavily_api_key
 router = LLMRouter(settings)
 health_monitor = APIHealthMonitor(settings, router)
 
@@ -225,6 +227,7 @@ async def api_optimize(
     company_intel: dict[str, Any] | None = None
     company_hidden_skills: list[str] = []
     company_headlines: list[str] = []
+    company_tech_stack_summary = ""
     if comp:
         try:
             cs = analyze_company_employees_and_hidden_jobs(
@@ -234,10 +237,12 @@ async def api_optimize(
                 job_title_override=(scraped_info or {}).get("title", ""),
                 max_profiles=8,
                 always_expand_skills=True,
+                investigate_tech_stack=True,
             )
             company_intel = cs.model_dump()
             company_hidden_skills = [s.skill for s in cs.hidden_skills]
             company_headlines = [p.headline for p in cs.profiles if p.headline]
+            company_tech_stack_summary = cs.tech_stack_summary
         except Exception as exc:
             company_intel = {"company": comp, "warnings": [str(exc)], "profiles": [], "hidden_skills": [], "hidden_jobs": []}
 
@@ -254,6 +259,7 @@ async def api_optimize(
             output_dir=None,
             company_hidden_skills=company_hidden_skills or None,
             company_headlines=company_headlines or None,
+            company_tech_stack_summary=company_tech_stack_summary,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Optimization failed: {exc}") from exc

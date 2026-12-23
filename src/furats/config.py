@@ -228,6 +228,7 @@ class Settings(BaseSettings):
     azure_openai_deployment: str = "gpt-oss-120b"
     azure_ai_project_endpoint: str = ""
     azure_ai_agent_name: str = "sweet-agent-3rtf8dzxw8"
+    tavily_api_key: str = ""
     deepseek_api_key: str = ""
     groq_api_key: str = ""
     mistral_api_key: str = ""

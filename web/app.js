@@ -86,6 +86,21 @@ function renderCompanyIntel(data) {
   $("#m-jobs").textContent = String((data.hidden_jobs || []).length);
   $("#m-skills").textContent = String((data.hidden_skills || []).length);
 
+  const tsSummary = (data.tech_stack_summary || "").trim();
+  const tsSources = data.tech_stack_sources || [];
+  $("#tech-stack-wrap").classList.toggle("hidden", !tsSummary && tsSources.length === 0);
+  $("#tech-stack-summary").textContent = tsSummary;
+  $("#tech-stack-sources").innerHTML = tsSources
+    .map(
+      (src) => `<div class="item">
+        <div class="item-head">
+          <a href="${esc(src.url)}" target="_blank" rel="noopener noreferrer">${esc(src.title || src.url)}</a>
+        </div>
+        <p>${esc(src.snippet || "")}</p>
+      </div>`
+    )
+    .join("");
+
   const hs = data.hidden_skills || [];
   $("#hidden-skills-wrap").classList.toggle("hidden", hs.length === 0);
   $("#hidden-skills").innerHTML = hs
