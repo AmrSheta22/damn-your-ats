@@ -175,7 +175,7 @@ def optimize_resume(
         f"If an original bullet has no number, write a crisp, concrete engineering outcome without making up a percentage.\n"
         f"7. AVOID OVER-REPETITION: try not to repeat any single technical keyword more than 5 times total across the whole resume (anti-stuffing guard). "
         f"Write concisely so all entries fit comfortably on ONE single PDF page (typically 480-780 words).\n"
-        f"8. Populate project_adaptations showing before_bullets, after_bullets, integrated_keywords, and rationale for every adapted project."
+        f"8. Populate project_adaptations concisely (for each adapted project: up to 1-2 short before_bullets, 1-2 short after_bullets, integrated_keywords, and a 1-sentence rationale) to keep JSON compact and complete."
     )
 
     company_hint = ""

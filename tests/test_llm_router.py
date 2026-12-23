@@ -175,6 +175,7 @@ def test_azure_foundry_is_first_priority_and_uses_agent_reference(tmp_path: Path
     )
     mock_resp = MagicMock()
     mock_resp.output_text = '{"status": "ok", "items": ["azure"]}'
+    mock_resp.status = "completed"
     mock_client = MagicMock()
     mock_client.responses.create.return_value = mock_resp
 
@@ -185,11 +186,23 @@ def test_azure_foundry_is_first_priority_and_uses_agent_reference(tmp_path: Path
     assert mock_ctor.call_args.kwargs["default_headers"] == {"api-key": "fake-azure-key"}
     sent_input = mock_client.responses.create.call_args.kwargs["input"]
     assert len(sent_input) == 1 and sent_input[0]["role"] == "user"
+    assert mock_client.responses.create.call_args.kwargs["max_output_tokens"] >= 16384
     assert mock_client.responses.create.call_args.kwargs["extra_body"] == {
         "agent_reference": {"type": "agent_reference", "name": "sweet-agent-3rtf8dzxw8"}
     }
     assert res.provider == "azure_foundry"
     assert res.model == "sweet-agent-3rtf8dzxw8"
+
+    # Incomplete status raises ProviderCallError instead of passing truncated JSON downstream
+    inc_resp = MagicMock()
+    inc_resp.output_text = '{"status": "ok", "items": ["trunc'
+    inc_resp.status = "incomplete"
+    inc_resp.incomplete_details.reason = "max_output_tokens"
+    mock_client.responses.create.return_value = inc_resp
+    import pytest
+    with patch("furats.llm.providers.OpenAI", return_value=mock_client):
+        with pytest.raises(ProviderCallError, match="max_output_tokens"):
+            prov.generate("sys", "user", "sweet-agent-3rtf8dzxw8", json_schema={"type": "object"})
 
     settings = Settings(_env_file=None)
     rl = ProviderRateLimiter(settings, state_path=tmp_path / "rl_az.json")

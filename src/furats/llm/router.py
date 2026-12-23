@@ -131,7 +131,10 @@ class LLMRouter:
 
             is_serverless = bool(os.getenv("VERCEL"))
             eff_max_models = min(max_models_per_provider, 2) if is_serverless else max_models_per_provider
-            call_timeout = 35.0 if is_serverless else 75.0
+            if is_serverless:
+                call_timeout = 75.0 if pname == "azure_foundry" else 40.0
+            else:
+                call_timeout = 90.0 if pname == "azure_foundry" else 75.0
             models = provider.resolve_models()[:eff_max_models]
             tried_count = 0
             quota_hits = 0

@@ -443,6 +443,8 @@ class AzureFoundryAgentProvider(BaseLLMProvider):
             )
         target_agent = (model or self.agent_name).strip()
         base_url = f"{self.project_endpoint}/openai/v1/"
+        # Reasoning models (e.g. gpt-oss-120b) count reasoning + visible tokens against max_output_tokens.
+        effective_max_tokens = max(max_tokens, 16384)
         try:
             client = OpenAI(
                 base_url=base_url,
@@ -454,7 +456,7 @@ class AzureFoundryAgentProvider(BaseLLMProvider):
             combined_prompt = f"System instructions:\n{sys_msg}\n\nUser request:\n{user_prompt}" if sys_msg else user_prompt
             resp = client.responses.create(
                 input=[{"role": "user", "content": combined_prompt}],
-                max_output_tokens=max_tokens,
+                max_output_tokens=effective_max_tokens,
                 extra_body={
                     "agent_reference": {
                         "type": "agent_reference",
@@ -463,6 +465,16 @@ class AzureFoundryAgentProvider(BaseLLMProvider):
                 },
             )
             text = getattr(resp, "output_text", None) or ""
+            status = getattr(resp, "status", None)
+            if status == "incomplete":
+                inc = getattr(resp, "incomplete_details", None)
+                reason = getattr(inc, "reason", None) or "incomplete"
+                raise ProviderCallError(
+                    self.name,
+                    "error",
+                    f"Response incomplete ({reason}); output_chars={len(text)}",
+                    None,
+                )
             latency = int((time.perf_counter() - start) * 1000)
             return GenerationResponse(
                 text=_strip_reasoning_and_fences(text),
@@ -470,6 +482,8 @@ class AzureFoundryAgentProvider(BaseLLMProvider):
                 model=target_agent,
                 latency_ms=latency,
             )
+        except ProviderCallError:
+            raise
         except Exception as exc:
             kind, status, retry_after = classify_error(exc)
             raise ProviderCallError(self.name, kind, str(exc)[:300], status, retry_after) from exc
