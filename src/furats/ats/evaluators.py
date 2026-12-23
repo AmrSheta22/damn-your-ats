@@ -90,16 +90,62 @@ def _write_temp_docx(text: str, path: Path) -> None:
     doc.save(str(path))
 
 
+def _ensure_nltk_stopwords() -> bool:
+    """Ensure NLTK stopwords exist (downloading into NLTK_DATA /tmp on serverless if needed)."""
+    import os
+    import nltk
+
+    nltk_dir = os.environ.get("NLTK_DATA") or ""
+    if nltk_dir and nltk_dir not in nltk.data.path:
+        nltk.data.path.insert(0, nltk_dir)
+    try:
+        nltk.data.find("corpora/stopwords")
+        return True
+    except LookupError:
+        pass
+    try:
+        if nltk_dir:
+            Path(nltk_dir).mkdir(parents=True, exist_ok=True)
+            nltk.download("stopwords", download_dir=nltk_dir, quiet=True)
+        else:
+            nltk.download("stopwords", quiet=True)
+        nltk.data.find("corpora/stopwords")
+        return True
+    except Exception:
+        return False
+
+
+def _fallback_clean_text(raw_text: str) -> str:
+    """Pure-Python equivalent of dsresumatch.clean_text when NLTK stopwords cannot be downloaded."""
+    import string
+
+    stop = {
+        "a", "an", "the", "and", "or", "but", "if", "while", "with", "of", "at", "by", "for",
+        "from", "in", "on", "to", "into", "is", "are", "was", "were", "be", "been", "being",
+        "have", "has", "had", "do", "does", "did", "this", "that", "these", "those", "it", "its",
+        "as", "not", "no", "we", "you", "your", "our", "they", "their", "he", "she", "his", "her",
+        "will", "can", "may", "also", "all", "any", "more", "most", "such", "than", "then",
+    }
+    txt = (raw_text or "").lower().translate(str.maketrans("", "", string.punctuation))
+    return " ".join(w for w in txt.split() if w not in stop)
+
+
 def _eval_dsresumatch(resume_text: str, jd_text: str, explicit_terms: list[str], hidden_terms: list[str]) -> EngineScore:
     """Engine 1: dsresumatch==1.1.8 real library scoring (keywords + benchmark sections)."""
     with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         from dsresumatch.evaluate_keywords import evaluate_keywords
-        from dsresumatch.pdf_cv_processing import clean_text
         from dsresumatch.resume_scoring import resume_score
         from dsresumatch.sections_check import missing_section
 
-        cleaned_resume = clean_text(resume_text)
+        has_nltk = _ensure_nltk_stopwords()
+        if has_nltk:
+            from dsresumatch.pdf_cv_processing import clean_text as _ds_clean_text
+            clean_fn = _ds_clean_text
+        else:
+            clean_fn = _fallback_clean_text
+
+        cleaned_resume = clean_fn(resume_text)
         # Keep keyword tokens aligned with dsresumatch's punctuation-stripping clean_text
         raw_kws = list(dict.fromkeys([k.strip() for k in (explicit_terms + hidden_terms) if k.strip()]))
         if not raw_kws:
@@ -107,7 +153,7 @@ def _eval_dsresumatch(resume_text: str, jd_text: str, explicit_terms: list[str],
         # Map cleaned keyword -> original label for readable reporting
         cleaned_map: dict[str, str] = {}
         for kw in raw_kws:
-            ck = clean_text(kw)
+            ck = clean_fn(kw)
             if ck and ck not in cleaned_map:
                 cleaned_map[ck] = kw
         cleaned_kws = list(cleaned_map.keys())
