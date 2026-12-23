@@ -28,7 +28,7 @@ WEB_DIR: Path = PROJECT_ROOT / "web"
 class ProviderSpec:
     name: str
     display_name: str
-    kind: str  # "gemini" | "openai_compat" | "cohere" | "mistral"
+    kind: str  # "azure_foundry" | "gemini" | "openai_compat" | "cohere" | "mistral"
     base_url: str
     env_key: str
     fallback_env_key: str | None
@@ -40,6 +40,7 @@ class ProviderSpec:
 
 
 PROVIDER_PRIORITY: tuple[str, ...] = (
+    "azure_foundry",
     "gemini",
     "groq",
     "siliconflow",
@@ -51,6 +52,18 @@ PROVIDER_PRIORITY: tuple[str, ...] = (
 )
 
 PROVIDER_SPECS: dict[str, ProviderSpec] = {
+    "azure_foundry": ProviderSpec(
+        name="azure_foundry",
+        display_name="Azure AI Foundry Agent",
+        kind="azure_foundry",
+        base_url="https://cdsamribrahim74201-9815-resource.services.ai.azure.com/api/projects/cdsamribrahim74201-9815/openai/v1",
+        env_key="AZURE_OPENAI_API_KEY",
+        fallback_env_key=None,
+        default_models=("sweet-agent-3rtf8dzxw8",),
+        max_rpm=60,
+        max_rpd=1000,
+        notes="Primary choice: named Azure AI Foundry agent via project Responses API",
+    ),
     "gemini": ProviderSpec(
         name="gemini",
         display_name="Google Gemini",
@@ -210,6 +223,11 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     gemini_api_key: str = ""
     google_cse_id: str = ""
+    azure_openai_api_key: str = ""
+    azure_openai_endpoint: str = ""
+    azure_openai_deployment: str = "gpt-oss-120b"
+    azure_ai_project_endpoint: str = ""
+    azure_ai_agent_name: str = "sweet-agent-3rtf8dzxw8"
     deepseek_api_key: str = ""
     groq_api_key: str = ""
     mistral_api_key: str = ""

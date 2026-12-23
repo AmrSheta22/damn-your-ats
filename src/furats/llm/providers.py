@@ -387,12 +387,108 @@ class CohereProvider(BaseLLMProvider):
             raise ProviderCallError(self.name, kind, str(exc)[:300], status, retry_after) from exc
 
 
+class AzureFoundryAgentProvider(BaseLLMProvider):
+    """Adapter for a named Azure AI Foundry agent via the project-scoped Responses API."""
+
+    def __init__(
+        self,
+        spec: ProviderSpec,
+        api_key: str,
+        project_endpoint: str = "",
+        agent_name: str = "",
+        models_endpoint: str = "",
+    ) -> None:
+        super().__init__(spec, api_key)
+        self.project_endpoint = (project_endpoint or spec.base_url.replace("/openai/v1", "")).rstrip("/")
+        self.agent_name = (agent_name or spec.default_models[0]).strip()
+        self.models_endpoint = (models_endpoint or "").rstrip("/")
+
+    def is_configured(self) -> bool:
+        return bool(self.api_key.strip() and self.project_endpoint and self.agent_name)
+
+    def resolve_models(self) -> list[str]:
+        return [self.agent_name] if self.agent_name else list(self.spec.default_models)
+
+    def list_models(self, timeout: float = 12.0) -> tuple[bool, list[str], int | None, str]:
+        if not self.is_configured():
+            return (False, [], None, "AZURE_OPENAI_API_KEY or AZURE_AI_PROJECT_ENDPOINT missing")
+        probe_base = self.models_endpoint or f"{self.project_endpoint}/openai/v1"
+        url = f"{probe_base.rstrip('/')}/models"
+        headers = {"api-key": self.api_key}
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                r = client.get(url, headers=headers)
+            if r.status_code != 200:
+                return (False, [], r.status_code, r.text[:220])
+            return (True, [self.agent_name], 200, "")
+        except Exception as exc:
+            return (False, [], None, str(exc)[:220])
+
+    def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: str,
+        json_schema: dict[str, Any] | None = None,
+        max_tokens: int = 4096,
+        timeout: float = 75.0,
+    ) -> GenerationResponse:
+        start = time.perf_counter()
+        sys_msg = system_prompt
+        if json_schema is not None:
+            sys_msg = (
+                f"{system_prompt}\n\n"
+                "Return ONLY valid JSON matching the requested schema. "
+                "Do not wrap in markdown fences or include commentary."
+            )
+        target_agent = (model or self.agent_name).strip()
+        base_url = f"{self.project_endpoint}/openai/v1/"
+        try:
+            client = OpenAI(
+                base_url=base_url,
+                api_key=self.api_key,
+                default_headers={"api-key": self.api_key},
+                timeout=timeout,
+                max_retries=0,
+            )
+            combined_prompt = f"System instructions:\n{sys_msg}\n\nUser request:\n{user_prompt}" if sys_msg else user_prompt
+            resp = client.responses.create(
+                input=[{"role": "user", "content": combined_prompt}],
+                max_output_tokens=max_tokens,
+                extra_body={
+                    "agent_reference": {
+                        "type": "agent_reference",
+                        "name": target_agent,
+                    }
+                },
+            )
+            text = getattr(resp, "output_text", None) or ""
+            latency = int((time.perf_counter() - start) * 1000)
+            return GenerationResponse(
+                text=_strip_reasoning_and_fences(text),
+                provider=self.name,
+                model=target_agent,
+                latency_ms=latency,
+            )
+        except Exception as exc:
+            kind, status, retry_after = classify_error(exc)
+            raise ProviderCallError(self.name, kind, str(exc)[:300], status, retry_after) from exc
+
+
 def build_providers(settings: Settings) -> dict[str, BaseLLMProvider]:
     """Instantiate all configured providers."""
     providers: dict[str, BaseLLMProvider] = {}
     for name, spec in PROVIDER_SPECS.items():
         key = settings.get_api_key(name)
-        if spec.kind == "gemini":
+        if spec.kind == "azure_foundry":
+            providers[name] = AzureFoundryAgentProvider(
+                spec,
+                key,
+                project_endpoint=settings.azure_ai_project_endpoint,
+                agent_name=settings.azure_ai_agent_name,
+                models_endpoint=settings.azure_openai_endpoint,
+            )
+        elif spec.kind == "gemini":
             providers[name] = GeminiProvider(spec, key)
         elif spec.kind == "cohere":
             providers[name] = CohereProvider(spec, key)

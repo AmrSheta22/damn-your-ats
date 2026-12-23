@@ -2,8 +2,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 from pydantic import BaseModel
 
-from furats.config import PROVIDER_SPECS, Settings
-from furats.llm.providers import BaseLLMProvider, CohereProvider, GenerationResponse, ProviderCallError
+from furats.config import PROVIDER_PRIORITY, PROVIDER_SPECS, Settings
+from furats.llm.providers import AzureFoundryAgentProvider, BaseLLMProvider, CohereProvider, GenerationResponse, ProviderCallError
 from furats.llm.rate_limiter import ProviderRateLimiter
 from furats.llm.router import LLMRouter, parse_and_validate_json
 
@@ -162,3 +162,45 @@ def test_router_validator_rejects_truncated_output_and_fails_over(tmp_path: Path
     )
     assert used_prov == "cohere"
     assert len(parsed.items) == 4
+
+
+def test_azure_foundry_is_first_priority_and_uses_agent_reference(tmp_path: Path):
+    assert PROVIDER_PRIORITY[0] == "azure_foundry"
+    prov = AzureFoundryAgentProvider(
+        PROVIDER_SPECS["azure_foundry"],
+        "fake-azure-key",
+        project_endpoint="https://cdsamribrahim74201-9815-resource.services.ai.azure.com/api/projects/cdsamribrahim74201-9815",
+        agent_name="sweet-agent-3rtf8dzxw8",
+        models_endpoint="https://cdsamribrahim74201-9815-resource.openai.azure.com/openai/v1",
+    )
+    mock_resp = MagicMock()
+    mock_resp.output_text = '{"status": "ok", "items": ["azure"]}'
+    mock_client = MagicMock()
+    mock_client.responses.create.return_value = mock_resp
+
+    with patch("furats.llm.providers.OpenAI", return_value=mock_client) as mock_ctor:
+        res = prov.generate("sys", "user", "sweet-agent-3rtf8dzxw8", json_schema={"type": "object"})
+
+    assert mock_ctor.call_args.kwargs["base_url"].endswith("/api/projects/cdsamribrahim74201-9815/openai/v1/")
+    assert mock_ctor.call_args.kwargs["default_headers"] == {"api-key": "fake-azure-key"}
+    sent_input = mock_client.responses.create.call_args.kwargs["input"]
+    assert len(sent_input) == 1 and sent_input[0]["role"] == "user"
+    assert mock_client.responses.create.call_args.kwargs["extra_body"] == {
+        "agent_reference": {"type": "agent_reference", "name": "sweet-agent-3rtf8dzxw8"}
+    }
+    assert res.provider == "azure_foundry"
+    assert res.model == "sweet-agent-3rtf8dzxw8"
+
+    settings = Settings(_env_file=None)
+    rl = ProviderRateLimiter(settings, state_path=tmp_path / "rl_az.json")
+    router = LLMRouter(
+        settings,
+        providers={
+            "azure_foundry": _FakeProvider("azure_foundry", "ak", "ok"),
+            "groq": _FakeProvider("groq", "gk", "ok"),
+        },
+        rate_limiter=rl,
+    )
+    parsed, used_prov, _used_model, _trace = router.generate_json("sys", "user", _DummySchema, stage="first")
+    assert used_prov == "azure_foundry"
+    assert parsed.status == "ok"
