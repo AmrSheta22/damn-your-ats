@@ -75,7 +75,10 @@ def index() -> HTMLResponse:
     idx = WEB_DIR / "index.html"
     if not idx.exists():
         return HTMLResponse("<h1>f_ur_ats</h1><p>UI assets missing.</p>")
-    return HTMLResponse(idx.read_text(encoding="utf-8"))
+    return HTMLResponse(
+        idx.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 @app.get("/api/demo-sample")
