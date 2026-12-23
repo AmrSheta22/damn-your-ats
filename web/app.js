@@ -34,6 +34,21 @@ $("#jd-file").addEventListener("change", (e) => {
   $("#jd-file-label").textContent = f ? f.name : "Upload file";
 });
 
+async function readJsonSafe(res) {
+  const raw = await res.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    const snippet = raw.replace(/\s+/g, " ").trim().slice(0, 220);
+    throw new Error(`Server error (HTTP ${res.status}): ${snippet || "Unexpected non-JSON response"}`);
+  }
+  if (!res.ok) {
+    throw new Error(data.detail || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
 // Fetch Job URL (LinkedIn, Indeed, Wuzzuf)
 $("#btn-fetch-job").addEventListener("click", async () => {
   const url = $("#job-url").value.trim();
@@ -47,8 +62,7 @@ $("#btn-fetch-job").addEventListener("click", async () => {
     const fd = new FormData();
     fd.append("job_url", url);
     const res = await fetch("/api/scrape-job", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    const data = await readJsonSafe(res);
     if (data.description) $("#jd-text").value = data.description;
     if (data.company && !$("#company-name").value.trim()) $("#company-name").value = data.company;
     setStatus(`Fetched "${data.title || "Job"}"${data.company ? ` at ${data.company}` : ""} from ${data.source_site}.`);
@@ -180,8 +194,7 @@ $("#main-form").addEventListener("submit", async (e) => {
     fd.append("company_name", $("#company-name").value.trim());
 
     const res = await fetch("/api/optimize", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    const data = await readJsonSafe(res);
 
     if (data.scraped_job && data.scraped_job.company && !$("#company-name").value.trim()) {
       $("#company-name").value = data.scraped_job.company;

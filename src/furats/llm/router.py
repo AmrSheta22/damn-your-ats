@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any, TypeVar
 
@@ -128,7 +129,10 @@ class LLMRouter:
                 )
                 continue
 
-            models = provider.resolve_models()[:max_models_per_provider]
+            is_serverless = bool(os.getenv("VERCEL"))
+            eff_max_models = min(max_models_per_provider, 2) if is_serverless else max_models_per_provider
+            call_timeout = 35.0 if is_serverless else 75.0
+            models = provider.resolve_models()[:eff_max_models]
             tried_count = 0
             quota_hits = 0
             last_quota_msg = ""
@@ -158,6 +162,7 @@ class LLMRouter:
                         model=model_id,
                         json_schema=schema_dict,
                         max_tokens=max_tokens,
+                        timeout=call_timeout,
                     )
                     if not resp.text.strip():
                         raise ValueError("Empty response text returned by model.")

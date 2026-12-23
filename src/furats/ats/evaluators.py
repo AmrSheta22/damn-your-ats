@@ -103,6 +103,9 @@ def _ensure_nltk_stopwords() -> bool:
         return True
     except LookupError:
         pass
+    # On ephemeral serverless hosts, avoid slow/blocking runtime downloads; use pure-Python fallback
+    if os.getenv("VERCEL"):
+        return False
     try:
         if nltk_dir:
             p = Path(nltk_dir)

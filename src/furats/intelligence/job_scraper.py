@@ -254,7 +254,7 @@ def _ddgs_job_snippet_fallback(url: str, source_site: str, job_id: str | None = 
 
     for q in queries:
         try:
-            with DDGS() as ddgs:
+            with DDGS(timeout=8) as ddgs:
                 rows = list(ddgs.text(q, max_results=3))
         except Exception:
             continue
@@ -273,7 +273,7 @@ def _ddgs_job_snippet_fallback(url: str, source_site: str, job_id: str | None = 
     return None
 
 
-def scrape_job_url(url: str, timeout: float = 15.0) -> ScrapedJob:
+def scrape_job_url(url: str, timeout: float = 10.0) -> ScrapedJob:
     """Fetch and parse a public job posting URL with LinkedIn guest API and search snippet fallbacks."""
     clean_url = (url or "").strip()
     parsed = urlparse(clean_url)

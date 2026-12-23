@@ -135,7 +135,7 @@ class DuckDuckGoSearchProvider(BaseSearchProvider):
         from ddgs import DDGS
 
         hits: list[RawSearchHit] = []
-        with DDGS() as client:
+        with DDGS(timeout=8) as client:
             for row in client.text(query, max_results=max_results):
                 url = (row.get("href") or row.get("url") or "").strip()
                 title = (row.get("title") or "").strip()
@@ -380,18 +380,27 @@ def _run_providers(
     query: str,
     max_results: int,
     warnings: list[str],
+    timeout_seconds: float = 10.0,
 ) -> tuple[list[RawSearchHit], list[str]]:
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
     collected: list[RawSearchHit] = []
     used: list[str] = []
     for prov in providers:
+        pool = ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(prov.search, query, max_results)
         try:
-            hits = prov.search(query, max_results=max_results)
+            hits = fut.result(timeout=timeout_seconds)
             if hits:
                 collected.extend(hits)
                 used.append(prov.name)
                 break  # Stop once a provider returns results to minimize calls
+        except FuturesTimeoutError:
+            warnings.append(f"Search provider '{prov.name}' timed out after {int(timeout_seconds)}s.")
         except Exception as exc:
             warnings.append(f"Search provider '{prov.name}' failed for query: {str(exc)[:140]}")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
     return (collected, used)
 
 
