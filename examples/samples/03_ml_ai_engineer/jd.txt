@@ -1,0 +1,15 @@
+Applied AI / ML Systems Engineer — Dubai, UAE (MENA AI Platform)
+
+About the Role:
+We are building multilingual (Arabic & English) enterprise AI copilots and retrieval systems for regulated enterprises in MENA. You will train, evaluate, optimize, and deploy production LLM and ML services at scale.
+
+Requirements:
+- Strong Python engineering skills and hands-on experience with PyTorch and Hugging Face Transformers.
+- Production experience building RAG (Retrieval-Augmented Generation) pipelines, embeddings, and vector search (Qdrant or pgvector).
+- Experience deploying low-latency ML/LLM inference APIs using FastAPI, Docker, and cloud GPU infrastructure on AWS.
+- Solid foundations in NLP evaluation, model serving, MLOps experiment tracking, and API observability.
+- Ability to collaborate closely with product engineers to turn research prototypes into reliable production services.
+
+Nice to Have:
+- Fine-tuning open-weight LLMs with LoRA / PEFT, quantization, or vLLM / ONNX Runtime optimization.
+- Experience with Weights & Biases, MLflow, CI/CD for ML pipelines, and LLM safety guardrails.

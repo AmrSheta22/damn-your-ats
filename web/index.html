@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Damn Your ATS</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <h1>Damn Your ATS</h1>
+      <p>Upload your resume, paste a job link (LinkedIn, Indeed, or Wuzzuf) or job description, and get company insights, hidden jobs, and an ATS-ready resume.</p>
+    </header>
+
+    <form id="main-form" class="form-card">
+      <div class="field-row">
+        <div class="field">
+          <label for="job-url">Job URL (LinkedIn, Indeed, Wuzzuf)</label>
+          <div class="input-with-btn">
+            <input type="url" id="job-url" placeholder="https://www.linkedin.com/jobs/view/... or wuzzuf.net / indeed.com" />
+            <button type="button" id="btn-fetch-job" class="btn-outline">Fetch</button>
+          </div>
+        </div>
+        <div class="field field-sm">
+          <label for="company-name">Company Name</label>
+          <input type="text" id="company-name" placeholder="Auto-detected or type name" />
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="field">
+          <div class="label-row">
+            <label for="resume-text">Resume</label>
+            <label class="file-link">
+              <input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md" />
+              <span id="resume-file-label">Upload PDF / DOCX</span>
+            </label>
+          </div>
+          <textarea id="resume-text" rows="11" placeholder="Paste your resume text here, or upload a file..."></textarea>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="jd-text">Job Description</label>
+            <label class="file-link">
+              <input type="file" id="jd-file" accept=".pdf,.docx,.txt,.md" />
+              <span id="jd-file-label">Upload file</span>
+            </label>
+          </div>
+          <textarea id="jd-text" rows="11" placeholder="Paste the job description, or click Fetch above to pull it from a link..."></textarea>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="btn-optimize" class="btn-primary">Optimize Resume</button>
+      </div>
+    </form>
+
+    <div id="status" class="status hidden"></div>
+
+    <!-- COMPANY & HIDDEN JOBS RESULTS -->
+    <section id="company-section" class="section hidden">
+      <div class="section-head">
+        <h2>Company &amp; Hidden Jobs</h2>
+        <span id="company-meta" class="meta"></span>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><span class="metric-label">Profiles Found</span><strong id="m-profiles">0</strong></div>
+        <div class="metric"><span class="metric-label">Title Matches</span><strong id="m-title">0</strong></div>
+        <div class="metric"><span class="metric-label">Hidden Roles</span><strong id="m-jobs">0</strong></div>
+        <div class="metric"><span class="metric-label">Hidden Skills</span><strong id="m-skills">0</strong></div>
+      </div>
+
+      <div id="hidden-skills-wrap" class="sub-block">
+        <h3>Hidden Company Skills</h3>
+        <div id="hidden-skills" class="tag-list"></div>
+      </div>
+
+      <div id="hidden-jobs-wrap" class="sub-block">
+        <h3>Hidden Adjacent Jobs</h3>
+        <div id="hidden-jobs" class="list"></div>
+      </div>
+
+      <div id="profiles-wrap" class="sub-block">
+        <h3>LinkedIn Employee Profiles</h3>
+        <div id="profiles" class="list"></div>
+      </div>
+    </section>
+
+    <!-- OPTIMIZED RESUME RESULTS -->
+    <section id="optimize-section" class="section hidden">
+      <div class="section-head">
+        <h2>Optimized Resume</h2>
+        <div id="download-links" class="downloads"></div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><span class="metric-label">ATS Score</span><strong id="o-overall">—</strong><span id="o-overall-sub" class="metric-sub"></span></div>
+        <div class="metric"><span class="metric-label">Explicit Match</span><strong id="o-explicit">—</strong><span id="o-explicit-sub" class="metric-sub"></span></div>
+        <div class="metric"><span class="metric-label">Hidden Match</span><strong id="o-hidden">—</strong><span id="o-hidden-sub" class="metric-sub"></span></div>
+        <div class="metric"><span class="metric-label">Readability</span><strong id="o-read">—</strong><span id="o-read-sub" class="metric-sub"></span></div>
+      </div>
+
+      <div class="sub-block">
+        <pre id="resume-output" class="resume-preview"></pre>
+      </div>
+
+      <details class="details">
+        <summary>ATS Breakdown (6 Open-Source Engines)</summary>
+        <div id="engines-table"></div>
+      </details>
+
+      <details class="details">
+        <summary>Project Adaptations</summary>
+        <div id="adaptations-list" class="list"></div>
+      </details>
+
+      <details class="details">
+        <summary>Keywords Found (Explicit &amp; Hidden)</summary>
+        <div class="sub-block">
+          <p class="small-label">Explicit</p>
+          <div id="kw-explicit" class="tag-list"></div>
+        </div>
+        <div class="sub-block">
+          <p class="small-label">Hidden / Implicit</p>
+          <div id="kw-hidden" class="tag-list"></div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

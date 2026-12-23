@@ -1,0 +1,16 @@
+Senior Full-Stack Engineer — Riyadh / Dubai (B2B SaaS Platform)
+
+About the Role:
+Join our product engineering team building a high-growth B2B SaaS operations platform serving enterprises across Saudi Arabia and the UAE. You will own full-stack features from pixel-accurate UI components to scalable backend APIs.
+
+Requirements:
+- 4+ years of full-stack software development experience in modern web applications.
+- Strong proficiency in TypeScript, React, and Next.js for server-rendered and interactive web apps.
+- Experience building scalable APIs with Node.js (Express/NestJS) and PostgreSQL.
+- Familiarity with GraphQL or RESTful APIs, authentication, and multi-tenant SaaS architectures.
+- Hands-on experience containerizing and deploying services with Docker and AWS.
+- Experience writing automated tests and delivering accessible, high-performance web interfaces.
+
+Nice to Have:
+- Tailwind CSS, component design systems, and Storybook documentation.
+- CI/CD automation, end-to-end browser testing, and frontend performance monitoring.

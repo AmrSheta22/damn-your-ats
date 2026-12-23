@@ -1,0 +1,25 @@
+Senior Backend / Cloud Software Engineer — Dubai, UAE (FinTech SaaS)
+
+About the Role:
+We are scaling our multi-tenant FinTech payment platform across the GCC and MENA region. You will design, build, and operate high-availability backend services powering real-time payment APIs, merchant payouts, and automated reconciliation.
+
+Responsibilities:
+- Architect and ship resilient Python microservices using FastAPI and asynchronous programming.
+- Design relational schemas and optimize high-throughput queries on PostgreSQL.
+- Deploy, operate, and scale containerized workloads on AWS (ECS/EKS, RDS, S3, IAM, VPC).
+- Build secure payment APIs with strong authentication, authorization, and auditability for regulated financial workflows.
+- Partner with Product, QA, and Frontend engineers in Agile sprints to deliver low-latency features reliably.
+- Lead code reviews, mentor junior developers, and improve production reliability and SLA compliance.
+
+Requirements:
+- 4+ years of production backend engineering experience with Python.
+- Strong experience building RESTful APIs with FastAPI (or similar modern Python framework).
+- Deep hands-on proficiency with PostgreSQL, Docker, and Amazon Web Services (AWS).
+- Proven experience building microservices and distributed systems handling high availability workloads.
+- Solid understanding of API security, payment gateway integrations, and performance optimization.
+- Clear technical communication and ownership of end-to-end production systems.
+
+Nice to Have:
+- Experience in FinTech, SaaS, or regulated GCC/MENA payments environments.
+- Exposure to modern message brokers or real-time streaming pipelines.
+- Infrastructure automation and production monitoring experience.

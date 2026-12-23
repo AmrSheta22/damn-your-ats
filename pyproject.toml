@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "f-ur-ats"
+version = "0.1.0"
+description = "Tech-focused non-agentic ATS resume optimizer, multi-library evaluator, and multi-provider LLM router"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "python-dotenv",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "httpx",
+    "apscheduler",
+    "pdfplumber",
+    "pypdf",
+    "python-docx",
+    "reportlab",
+    "dsresumatch==1.1.8",
+    "resume-matcher==0.2",
+    "scikit-learn",
+    "rank-bm25",
+    "rapidfuzz",
+    "yake",
+    "nltk",
+    "textstat",
+    "fastembed",
+    "google-genai",
+    "openai",
+    "cohere",
+    "mistralai",
+    "ddgs",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+furats = "furats.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

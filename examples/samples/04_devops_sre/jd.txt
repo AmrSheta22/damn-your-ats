@@ -1,0 +1,15 @@
+Senior DevOps / Site Reliability Engineer (SRE) — Abu Dhabi / Riyadh (Cloud Platform)
+
+About the Role:
+We operate a mission-critical multi-region cloud platform supporting enterprise SaaS workloads across the Gulf. You will drive Kubernetes platform reliability, Infrastructure as Code automation, CI/CD pipelines, and production observability.
+
+Requirements:
+- 4+ years of DevOps, Cloud Infrastructure, or Site Reliability Engineering (SRE) experience on Linux and AWS.
+- Deep hands-on expertise with Kubernetes (EKS), Helm, Docker, and Terraform Infrastructure as Code.
+- Proven track record building automated CI/CD pipelines (GitHub Actions / GitLab CI) and GitOps workflows.
+- Strong experience designing observability stacks using Prometheus, Grafana, and OpenTelemetry.
+- Experience with security hardening, IAM, secrets management, and incident response under strict SLO/SLI targets.
+
+Nice to Have:
+- ArgoCD, Canary or Blue-Green deployments, Vault, and multi-region disaster recovery.
+- Chaos engineering, FinOps cloud cost optimization, and Python/Bash automation scripting.
