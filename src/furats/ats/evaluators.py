@@ -105,7 +105,12 @@ def _ensure_nltk_stopwords() -> bool:
         pass
     try:
         if nltk_dir:
-            Path(nltk_dir).mkdir(parents=True, exist_ok=True)
+            p = Path(nltk_dir)
+            p.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(str(p), 0o700)
+            except Exception:
+                pass
             nltk.download("stopwords", download_dir=nltk_dir, quiet=True)
         else:
             nltk.download("stopwords", quiet=True)

@@ -35,6 +35,40 @@ def _extract_prose_bullets(text: str) -> list[str]:
     return bullets
 
 
+def _count_syllables(word: str) -> int:
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if not w:
+        return 0
+    if len(w) <= 3:
+        return 1
+    w = re.sub(r"(?:[^laeiouy]es|ed|[^laeiouy]e)$", "", w)
+    w = re.sub(r"^y", "", w)
+    groups = re.findall(r"[aeiouy]{1,2}", w)
+    return max(1, len(groups))
+
+
+def _fallback_readability_scores(text: str) -> tuple[float, float]:
+    sentences = [s for s in re.split(r"[.!?\n]+", text) if s.strip()]
+    words = re.findall(r"[A-Za-z]+", text)
+    if not words:
+        return (60.0, 10.0)
+    n_sent = max(1, len(sentences))
+    n_words = len(words)
+    n_syl = sum(_count_syllables(w) for w in words)
+    fre = 206.835 - 1.015 * (n_words / n_sent) - 84.6 * (n_syl / n_words)
+    fk = 0.39 * (n_words / n_sent) + 11.8 * (n_syl / n_words) - 15.59
+    return (float(fre), float(fk))
+
+
+def _safe_textstat_scores(prose_text: str) -> tuple[float, float]:
+    try:
+        fre = float(textstat.flesch_reading_ease(prose_text))
+        fk = float(textstat.flesch_kincaid_grade(prose_text))
+        return (fre, fk)
+    except Exception:
+        return _fallback_readability_scores(prose_text)
+
+
 def check_readability(
     resume_text: str,
     target_keywords: list[str] | None = None,
@@ -49,8 +83,7 @@ def check_readability(
         if not ln.strip().startswith("#") and ln.strip()
     )
     if word_count >= 20:
-        fre = float(textstat.flesch_reading_ease(prose_text))
-        fk = float(textstat.flesch_kincaid_grade(prose_text))
+        fre, fk = _safe_textstat_scores(prose_text)
     else:
         fre = 60.0
         fk = 10.0
