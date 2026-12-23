@@ -217,11 +217,109 @@ function renderOptimization(data) {
     .join("");
 }
 
-// Unified Optimize flow: scrape URL (if given) -> find company profiles & skills -> optimize resume -> 1-page PDF
+const PROGRESS_ORDER = ["parse", "company", "keywords", "baseline", "round1", "round2", "export"];
+let _progressTimer = null;
+let _progressStartMs = 0;
+let _progressPct = 0;
+let _activeStep = null;
+
+function updateProgressMeta() {
+  const elapsed = Math.max(0, Math.floor((Date.now() - _progressStartMs) / 1000));
+  $("#progress-meta").textContent = `${Math.round(_progressPct)}% · ${elapsed}s`;
+  $("#progress-bar-role").setAttribute("aria-valuenow", String(Math.round(_progressPct)));
+}
+
+function resetProgress() {
+  if (_progressTimer) clearInterval(_progressTimer);
+  _progressStartMs = Date.now();
+  _progressPct = 4;
+  _activeStep = "parse";
+  const panel = $("#progress-panel");
+  panel.classList.remove("hidden");
+  panel.classList.add("is-running");
+  $("#progress-label").textContent = "Starting optimization...";
+  $("#progress-fill").style.width = "4%";
+  PROGRESS_ORDER.forEach((stepId, idx) => {
+    const li = panel.querySelector(`li[data-step="${stepId}"]`);
+    if (!li) return;
+    li.classList.remove("active", "done", "error");
+    if (idx === 0) li.classList.add("active");
+    const det = li.querySelector(".step-detail");
+    if (det) det.textContent = "";
+  });
+  updateProgressMeta();
+  _progressTimer = setInterval(updateProgressMeta, 1000);
+}
+
+function setProgress(percent, stepId, message) {
+  _progressPct = Math.max(_progressPct, Math.min(100, Number(percent) || 0));
+  $("#progress-fill").style.width = `${_progressPct}%`;
+  if (message) $("#progress-label").textContent = message;
+
+  const panel = $("#progress-panel");
+  const idx = PROGRESS_ORDER.indexOf(stepId);
+  if (idx >= 0) {
+    _activeStep = stepId;
+    PROGRESS_ORDER.forEach((id, i) => {
+      const li = panel.querySelector(`li[data-step="${id}"]`);
+      if (!li) return;
+      li.classList.remove("active", "done", "error");
+      if (i < idx) li.classList.add("done");
+      else if (i === idx) li.classList.add("active");
+    });
+    const curLi = panel.querySelector(`li[data-step="${stepId}"]`);
+    const det = curLi ? curLi.querySelector(".step-detail") : null;
+    if (det && message) det.textContent = message;
+  }
+  updateProgressMeta();
+}
+
+function finishProgress(label) {
+  if (_progressTimer) {
+    clearInterval(_progressTimer);
+    _progressTimer = null;
+  }
+  _progressPct = 100;
+  $("#progress-fill").style.width = "100%";
+  const panel = $("#progress-panel");
+  panel.classList.remove("is-running");
+  PROGRESS_ORDER.forEach((id) => {
+    const li = panel.querySelector(`li[data-step="${id}"]`);
+    if (!li) return;
+    li.classList.remove("active", "error");
+    li.classList.add("done");
+  });
+  if (label) $("#progress-label").textContent = label;
+  updateProgressMeta();
+}
+
+function failProgress(errMsg) {
+  if (_progressTimer) {
+    clearInterval(_progressTimer);
+    _progressTimer = null;
+  }
+  const panel = $("#progress-panel");
+  panel.classList.remove("is-running");
+  $("#progress-label").textContent = "Optimization stopped";
+  if (_activeStep) {
+    const li = panel.querySelector(`li[data-step="${_activeStep}"]`);
+    if (li) {
+      li.classList.remove("active", "done");
+      li.classList.add("error");
+    }
+  }
+  updateProgressMeta();
+  setStatus(errMsg, true);
+}
+
+// Unified Optimize flow with real-time NDJSON progress streaming
 $("#main-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   setBusy(true);
-  setStatus("Optimizing resume (scraping link if provided, searching company profiles, running ATS engines)...");
+  setStatus("");
+  $("#company-section").classList.add("hidden");
+  $("#optimize-section").classList.add("hidden");
+  resetProgress();
   try {
     const fd = new FormData();
     const rf = $("#resume-file").files[0];
@@ -233,17 +331,68 @@ $("#main-form").addEventListener("submit", async (e) => {
     fd.append("job_url", $("#job-url").value.trim());
     fd.append("company_name", $("#company-name").value.trim());
 
-    const res = await fetch("/api/optimize", { method: "POST", body: fd });
-    const data = await readJsonSafe(res);
+    const res = await fetch("/api/optimize-stream", { method: "POST", body: fd });
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
 
-    if (data.scraped_job && data.scraped_job.company && !$("#company-name").value.trim()) {
-      $("#company-name").value = data.scraped_job.company;
+    let finalData = null;
+    if (!res.ok) {
+      await readJsonSafe(res); // throws descriptive server error
+    } else if (res.body && ctype.includes("ndjson")) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let evt = null;
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (evt.type === "progress") {
+            setProgress(evt.percent, evt.step, evt.message);
+          } else if (evt.type === "company_intel" && evt.data) {
+            renderCompanyIntel(evt.data);
+          } else if (evt.type === "error") {
+            throw new Error(evt.message || "Optimization failed.");
+          } else if (evt.type === "result") {
+            finalData = evt.data;
+          }
+        }
+      }
+      if (!finalData && buffer.trim()) {
+        try {
+          const tail = JSON.parse(buffer.trim());
+          if (tail.type === "result") finalData = tail.data;
+          else if (tail.type === "error") throw new Error(tail.message || "Optimization failed.");
+        } catch (tailErr) {
+          if (tailErr.message && tailErr.name !== "SyntaxError") throw tailErr;
+        }
+      }
+      if (!finalData) {
+        throw new Error("Connection closed before optimization completed. Please retry.");
+      }
+    } else {
+      finalData = await readJsonSafe(res);
     }
-    if (data.company_intel) renderCompanyIntel(data.company_intel);
-    renderOptimization(data);
-    setStatus(`Done. ATS score improved from ${data.before_eval.overall_ats_score.toFixed(1)} to ${data.after_eval.overall_ats_score.toFixed(1)}.`);
+
+    if (finalData.scraped_job && finalData.scraped_job.company && !$("#company-name").value.trim()) {
+      $("#company-name").value = finalData.scraped_job.company;
+    }
+    if (finalData.company_intel) renderCompanyIntel(finalData.company_intel);
+    renderOptimization(finalData);
+    const summary = `Complete — ATS score ${finalData.before_eval.overall_ats_score.toFixed(1)} → ${finalData.after_eval.overall_ats_score.toFixed(1)}`;
+    finishProgress(summary);
+    setStatus(`Done. ATS score improved from ${finalData.before_eval.overall_ats_score.toFixed(1)} to ${finalData.after_eval.overall_ats_score.toFixed(1)}.`);
   } catch (err) {
-    setStatus(err.message, true);
+    failProgress(err.message || "Optimization failed.");
   } finally {
     setBusy(false);
   }

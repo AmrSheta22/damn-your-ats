@@ -6,6 +6,7 @@ import json
 import re
 import uuid
 from pathlib import Path
+from typing import Callable
 
 from pydantic import BaseModel, Field
 
@@ -186,13 +187,22 @@ def optimize_resume(
     company_hidden_skills: list[str] | None = None,
     company_headlines: list[str] | None = None,
     company_tech_stack_summary: str = "",
+    progress_cb: Callable[[int, str, str], None] | None = None,
 ) -> OptimizationResult:
     """Transform resume coherently for explicit, hidden, and company-profile keywords and verify across 6 ATS engines."""
+    def _emit(pct: int, step: str, msg: str) -> None:
+        if progress_cb is not None:
+            try:
+                progress_cb(pct, step, msg)
+            except Exception:
+                pass
+
     rid = run_id or uuid.uuid4().hex[:10]
     out_dir = Path(output_dir) if output_dir else (OUTPUTS_DIR / rid)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Keyword intelligence (explicit + hidden + company employee LinkedIn signals)
+    _emit(42, "keywords", "Extracting explicit and hidden ATS keywords...")
     intel, trace = extract_keyword_intelligence(
         resume_text=resume_text,
         jd_text=jd_text,
@@ -204,9 +214,11 @@ def optimize_resume(
     )
 
     # 2. Baseline (Before) evaluation across all 6 open-source ATS libraries
+    _emit(52, "baseline", f"Extracted {len(intel.explicit_keywords)} explicit & {len(intel.hidden_keywords)} hidden keywords — scoring baseline...")
     before_eval = evaluate_all(resume_text, jd_text, intel)
 
     # 3. Round 1: Coherent transformation with grounded project adaptations
+    _emit(58, "round1", f"Baseline ATS {before_eval.overall_ats_score:.1f} · Rewriting resume & adapting projects...")
     system_prompt = (
         f"You are an expert technical resume writer optimizing a software engineer's resume for classic, "
         f"non-agentic ATS parsers in the {market} market (TF-IDF, BM25, keyword matchers, semantic embeddings). "
@@ -314,6 +326,7 @@ def optimize_resume(
         )
 
         if needs_round2:
+            _emit(76, "round2", f"Round 1 ATS {best_eval.overall_ats_score:.1f} · Closing remaining keyword gaps...")
             r2_system = (
                 "You are performing a single surgical ATS refinement pass on an already strong technical resume. "
                 "Include the EXACT verbatim spelling of every missing term in natural prose "
@@ -401,12 +414,17 @@ def optimize_resume(
                         error=f"Kept round 1 result: {str(exc)[:180]}",
                     )
                 )
+        else:
+            _emit(86, "round2", f"Round 1 hit {best_eval.overall_ats_score:.1f} — no refinement needed.")
+    else:
+        _emit(86, "round2", "Single-round mode complete.")
 
     best_struct = _restore_missing_contact_details(resume_text, best_struct)
     best_md = render_markdown(best_struct)
     best_txt = render_plain_text(best_struct)
 
     # 5. Export clean ATS-safe artifacts and verify PDF round-trip extraction
+    _emit(90, "export", "Generating 1-page PDF, DOCX, Markdown & ZIP bundle...")
     md_path = out_dir / "optimized_resume.md"
     txt_path = out_dir / "optimized_resume.txt"
     docx_path = out_dir / "optimized_resume.docx"

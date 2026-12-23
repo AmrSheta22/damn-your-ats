@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Damn Your ATS</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body>
   <main class="page">
@@ -60,6 +60,25 @@
         <button type="submit" id="btn-optimize" class="btn-primary">Optimize Resume</button>
       </div>
     </form>
+
+    <div id="progress-panel" class="progress-card hidden" aria-live="polite">
+      <div class="progress-head">
+        <span id="progress-label" class="progress-label">Preparing optimization...</span>
+        <span id="progress-meta" class="progress-meta">0% · 0s</span>
+      </div>
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-role">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+      <ul id="progress-steps" class="progress-steps">
+        <li data-step="parse"><span class="step-dot"></span><span class="step-text">Read resume &amp; job description</span><span class="step-detail"></span></li>
+        <li data-step="company"><span class="step-dot"></span><span class="step-text">Search LinkedIn profiles &amp; company tech stack</span><span class="step-detail"></span></li>
+        <li data-step="keywords"><span class="step-dot"></span><span class="step-text">Extract explicit &amp; hidden ATS keywords</span><span class="step-detail"></span></li>
+        <li data-step="baseline"><span class="step-dot"></span><span class="step-text">Score baseline resume (6 ATS engines)</span><span class="step-detail"></span></li>
+        <li data-step="round1"><span class="step-dot"></span><span class="step-text">Rewrite resume &amp; adapt projects</span><span class="step-detail"></span></li>
+        <li data-step="round2"><span class="step-dot"></span><span class="step-text">Close remaining keyword gaps</span><span class="step-detail"></span></li>
+        <li data-step="export"><span class="step-dot"></span><span class="step-text">Generate 1-page PDF, DOCX &amp; ZIP</span><span class="step-detail"></span></li>
+      </ul>
+    </div>
 
     <div id="status" class="status hidden"></div>
 
@@ -141,6 +160,6 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

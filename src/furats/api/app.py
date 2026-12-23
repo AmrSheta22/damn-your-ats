@@ -5,13 +5,15 @@ from __future__ import annotations
 import base64
 import json
 import os
+import queue
 import re
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -183,87 +185,11 @@ def api_scrape_job(job_url: str = Form(...)) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/api/optimize")
-async def api_optimize(
-    resume_file: UploadFile | None = File(default=None),
-    resume_text: str | None = Form(default=None),
-    jd_file: UploadFile | None = File(default=None),
-    jd_text: str | None = Form(default=None),
-    job_url: str = Form(default=""),
-    company_name: str = Form(default=""),
-    market: str = Form(default="MENA Tech"),
-    max_rounds: int = Form(default=2),
-    preferred_provider: str = Form(default="auto"),
+def _build_optimize_payload(
+    result: Any,
+    scraped_info: dict[str, Any] | None,
+    company_intel: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Single unified flow: optional URL scrape + company LinkedIn search + ATS optimization + exports."""
-    res_txt = await _read_input(resume_file, resume_text, "resume")
-
-    scraped_info: dict[str, Any] | None = None
-    jd_txt = ""
-    if jd_file is not None and jd_file.filename:
-        raw = await jd_file.read()
-        if raw:
-            jd_txt = extract_text_from_bytes(jd_file.filename, raw)
-    if not jd_txt.strip() and jd_text and jd_text.strip():
-        jd_txt = jd_text.strip()
-
-    comp = company_name.strip()
-    if job_url and job_url.strip():
-        try:
-            scraped = scrape_job_url(job_url.strip())
-            scraped_info = scraped.model_dump()
-            if not jd_txt.strip():
-                jd_txt = scraped.description
-            if not comp and scraped.company:
-                comp = scraped.company
-        except JobScrapeError as exc:
-            if not jd_txt.strip():
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            scraped_info = {"url": job_url.strip(), "error": str(exc)}
-
-    if not jd_txt.strip():
-        raise HTTPException(status_code=400, detail="Please paste a job description, upload a JD file, or provide a valid job URL.")
-
-    company_intel: dict[str, Any] | None = None
-    company_hidden_skills: list[str] = []
-    company_headlines: list[str] = []
-    company_tech_stack_summary = ""
-    if comp:
-        try:
-            cs = analyze_company_employees_and_hidden_jobs(
-                company_name=comp,
-                jd_text=jd_txt,
-                resume_text=res_txt,
-                job_title_override=(scraped_info or {}).get("title", ""),
-                max_profiles=8,
-                always_expand_skills=True,
-                investigate_tech_stack=True,
-            )
-            company_intel = cs.model_dump()
-            company_hidden_skills = [s.skill for s in cs.hidden_skills]
-            company_headlines = [p.headline for p in cs.profiles if p.headline]
-            company_tech_stack_summary = cs.tech_stack_summary
-        except Exception as exc:
-            company_intel = {"company": comp, "warnings": [str(exc)], "profiles": [], "hidden_skills": [], "hidden_jobs": []}
-
-    rounds = max(1, min(3, int(max_rounds)))
-    try:
-        result = optimize_resume(
-            resume_text=res_txt,
-            jd_text=jd_txt,
-            router=router,
-            max_rounds=rounds,
-            target_score=settings.ats_target_score,
-            market=market.strip() or "MENA Tech",
-            preferred_provider=preferred_provider.strip() or "auto",
-            output_dir=None,
-            company_hidden_skills=company_hidden_skills or None,
-            company_headlines=company_headlines or None,
-            company_tech_stack_summary=company_tech_stack_summary,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Optimization failed: {exc}") from exc
-
     payload = result.model_dump()
     payload["scraped_job"] = scraped_info
     payload["company_intel"] = company_intel
@@ -292,6 +218,201 @@ async def api_optimize(
                 }
     payload["embedded_downloads"] = embedded
     return payload
+
+
+def _run_optimize_pipeline(
+    res_txt: str,
+    jd_txt: str,
+    job_url: str,
+    company_name: str,
+    market: str,
+    max_rounds: int,
+    preferred_provider: str,
+    emit=None,
+    on_company_intel=None,
+) -> dict[str, Any]:
+    def _progress(pct: int, step: str, msg: str) -> None:
+        if emit is not None:
+            emit({"type": "progress", "percent": pct, "step": step, "message": msg})
+
+    _progress(6, "parse", "Reading resume and job description...")
+    scraped_info: dict[str, Any] | None = None
+    comp = company_name.strip()
+    if job_url and job_url.strip():
+        _progress(14, "parse", "Fetching job details from URL...")
+        try:
+            scraped = scrape_job_url(job_url.strip())
+            scraped_info = scraped.model_dump()
+            if not jd_txt.strip():
+                jd_txt = scraped.description
+            if not comp and scraped.company:
+                comp = scraped.company
+        except JobScrapeError as exc:
+            if not jd_txt.strip():
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            scraped_info = {"url": job_url.strip(), "error": str(exc)}
+
+    if not jd_txt.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Please paste a job description, upload a JD file, or provide a valid job URL.",
+        )
+
+    company_intel: dict[str, Any] | None = None
+    company_hidden_skills: list[str] = []
+    company_headlines: list[str] = []
+    company_tech_stack_summary = ""
+    if comp:
+        _progress(24, "company", f"Searching LinkedIn profiles & tech stack for {comp}...")
+        try:
+            cs = analyze_company_employees_and_hidden_jobs(
+                company_name=comp,
+                jd_text=jd_txt,
+                resume_text=res_txt,
+                job_title_override=(scraped_info or {}).get("title", ""),
+                max_profiles=8,
+                always_expand_skills=True,
+                investigate_tech_stack=True,
+            )
+            company_intel = cs.model_dump()
+            company_hidden_skills = [s.skill for s in cs.hidden_skills]
+            company_headlines = [p.headline for p in cs.profiles if p.headline]
+            company_tech_stack_summary = cs.tech_stack_summary
+            _progress(
+                38,
+                "company",
+                f"Found {cs.total_profiles_found} LinkedIn profile(s) & {len(cs.tech_stack_sources)} tech-stack source(s).",
+            )
+        except Exception as exc:
+            company_intel = {"company": comp, "warnings": [str(exc)], "profiles": [], "hidden_skills": [], "hidden_jobs": []}
+            _progress(38, "company", f"Company search warning: {str(exc)[:100]}")
+        if on_company_intel is not None and company_intel is not None:
+            on_company_intel(company_intel)
+    else:
+        _progress(38, "company", "No company name provided — skipped LinkedIn & tech-stack search.")
+
+    rounds = max(1, min(3, int(max_rounds)))
+    result = optimize_resume(
+        resume_text=res_txt,
+        jd_text=jd_txt,
+        router=router,
+        max_rounds=rounds,
+        target_score=settings.ats_target_score,
+        market=market.strip() or "MENA Tech",
+        preferred_provider=preferred_provider.strip() or "auto",
+        output_dir=None,
+        company_hidden_skills=company_hidden_skills or None,
+        company_headlines=company_headlines or None,
+        company_tech_stack_summary=company_tech_stack_summary,
+        progress_cb=_progress,
+    )
+    return _build_optimize_payload(result, scraped_info, company_intel)
+
+
+@app.post("/api/optimize")
+async def api_optimize(
+    resume_file: UploadFile | None = File(default=None),
+    resume_text: str | None = Form(default=None),
+    jd_file: UploadFile | None = File(default=None),
+    jd_text: str | None = Form(default=None),
+    job_url: str = Form(default=""),
+    company_name: str = Form(default=""),
+    market: str = Form(default="MENA Tech"),
+    max_rounds: int = Form(default=2),
+    preferred_provider: str = Form(default="auto"),
+) -> dict[str, Any]:
+    """Single unified flow: optional URL scrape + company LinkedIn search + ATS optimization + exports."""
+    res_txt = await _read_input(resume_file, resume_text, "resume")
+    jd_txt = ""
+    if jd_file is not None and jd_file.filename:
+        raw = await jd_file.read()
+        if raw:
+            jd_txt = extract_text_from_bytes(jd_file.filename, raw)
+    if not jd_txt.strip() and jd_text and jd_text.strip():
+        jd_txt = jd_text.strip()
+
+    try:
+        return _run_optimize_pipeline(
+            res_txt=res_txt,
+            jd_txt=jd_txt,
+            job_url=job_url,
+            company_name=company_name,
+            market=market,
+            max_rounds=max_rounds,
+            preferred_provider=preferred_provider,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Optimization failed: {exc}") from exc
+
+
+@app.post("/api/optimize-stream")
+async def api_optimize_stream(
+    resume_file: UploadFile | None = File(default=None),
+    resume_text: str | None = Form(default=None),
+    jd_file: UploadFile | None = File(default=None),
+    jd_text: str | None = Form(default=None),
+    job_url: str = Form(default=""),
+    company_name: str = Form(default=""),
+    market: str = Form(default="MENA Tech"),
+    max_rounds: int = Form(default=2),
+    preferred_provider: str = Form(default="auto"),
+) -> StreamingResponse:
+    """Streaming NDJSON variant of /api/optimize that emits real stage progress and early company intel."""
+    res_txt = await _read_input(resume_file, resume_text, "resume")
+    jd_txt = ""
+    if jd_file is not None and jd_file.filename:
+        raw = await jd_file.read()
+        if raw:
+            jd_txt = extract_text_from_bytes(jd_file.filename, raw)
+    if not jd_txt.strip() and jd_text and jd_text.strip():
+        jd_txt = jd_text.strip()
+
+    ev_q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+    def _worker() -> None:
+        try:
+            payload = _run_optimize_pipeline(
+                res_txt=res_txt,
+                jd_txt=jd_txt,
+                job_url=job_url,
+                company_name=company_name,
+                market=market,
+                max_rounds=max_rounds,
+                preferred_provider=preferred_provider,
+                emit=ev_q.put,
+                on_company_intel=lambda ci: ev_q.put({"type": "company_intel", "data": ci}),
+            )
+            ev_q.put({"type": "result", "percent": 100, "data": payload})
+        except HTTPException as exc:
+            ev_q.put({"type": "error", "status": exc.status_code, "message": str(exc.detail)})
+        except Exception as exc:
+            ev_q.put({"type": "error", "status": 502, "message": f"Optimization failed: {exc}"})
+        finally:
+            ev_q.put(None)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    def _stream():
+        while True:
+            try:
+                event = ev_q.get(timeout=3.0)
+            except queue.Empty:
+                yield json.dumps({"type": "heartbeat"}) + "\n"
+                continue
+            if event is None:
+                break
+            yield json.dumps(event) + "\n"
+
+    return StreamingResponse(
+        _stream(),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/runs")

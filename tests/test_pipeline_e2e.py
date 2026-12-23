@@ -167,3 +167,25 @@ def test_api_endpoints_and_mocked_optimize(tmp_path: Path):
             dl = client.get(payload["download_urls"][fmt])
             assert dl.status_code == 200
             assert len(dl.content) > 50
+
+        # Streaming progress endpoint emits real NDJSON events ending in result (100%)
+        import json
+        r_stream = client.post(
+            "/api/optimize-stream",
+            data={
+                "resume_text": demo_data["resume_text"],
+                "jd_text": demo_data["jd_text"],
+                "max_rounds": "1",
+            },
+        )
+        assert r_stream.status_code == 200
+        assert "application/x-ndjson" in r_stream.headers.get("content-type", "")
+        events = [json.loads(ln) for ln in r_stream.text.splitlines() if ln.strip()]
+        prog = [e for e in events if e.get("type") == "progress"]
+        assert len(prog) >= 5
+        percents = [e["percent"] for e in prog]
+        assert percents == sorted(percents)
+        res_events = [e for e in events if e.get("type") == "result"]
+        assert len(res_events) == 1
+        assert res_events[0]["percent"] == 100
+        assert "pdf" in res_events[0]["data"]["embedded_downloads"]
