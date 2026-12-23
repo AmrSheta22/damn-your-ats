@@ -152,6 +152,12 @@ def test_api_endpoints_and_mocked_optimize(tmp_path: Path):
         assert payload["after_eval"]["overall_ats_score"] > payload["before_eval"]["overall_ats_score"]
         assert payload["pdf_roundtrip_verified"]["ok"] is True
         assert payload["pdf_roundtrip_verified"]["docx_roundtrip"]["ok"] is True
+        assert set(payload["embedded_downloads"].keys()) >= {"pdf", "docx", "md", "txt", "zip"}
+        import base64
+        pdf_bytes = base64.b64decode(payload["embedded_downloads"]["pdf"]["b64"])
+        assert pdf_bytes.startswith(b"%PDF")
+        docx_bytes = base64.b64decode(payload["embedded_downloads"]["docx"]["b64"])
+        assert docx_bytes.startswith(b"PK")
 
         r_runs = client.get("/api/runs")
         assert r_runs.status_code == 200

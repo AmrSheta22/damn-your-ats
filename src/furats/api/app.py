@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -261,6 +262,26 @@ async def api_optimize(
         fmt: f"/api/runs/{result.run_id}/download/{fmt}"
         for fmt in ("pdf", "docx", "md", "txt", "json", "zip")
     }
+    # Embed small generated artifacts inline so downloads work reliably on stateless serverless hosts (Vercel /tmp)
+    mime_map = {
+        "pdf": ("application/pdf", f"DamnYourATS_{result.run_id}.pdf"),
+        "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", f"DamnYourATS_{result.run_id}.docx"),
+        "md": ("text/markdown; charset=utf-8", f"DamnYourATS_{result.run_id}.md"),
+        "txt": ("text/plain; charset=utf-8", f"DamnYourATS_{result.run_id}.txt"),
+        "zip": ("application/zip", f"DamnYourATS_{result.run_id}_bundle.zip"),
+    }
+    embedded: dict[str, dict[str, str]] = {}
+    for fmt, (mime, fname) in mime_map.items():
+        fp_str = result.exported_files.get(fmt)
+        if fp_str:
+            fp = Path(fp_str)
+            if fp.exists():
+                embedded[fmt] = {
+                    "filename": fname,
+                    "mime": mime,
+                    "b64": base64.b64encode(fp.read_bytes()).decode("ascii"),
+                }
+    payload["embedded_downloads"] = embedded
     return payload
 
 

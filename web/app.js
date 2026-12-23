@@ -139,11 +139,36 @@ function renderOptimization(data) {
   $("#o-read").textContent = a.readability.human_readable_pass ? "Pass" : "Review";
   $("#o-read-sub").textContent = `${a.readability.word_count} words`;
 
+  const dlContainer = $("#download-links");
+  // Revoke any previous Blob URLs to avoid leaking memory across runs
+  if (window._furatsBlobUrls) {
+    window._furatsBlobUrls.forEach((u) => URL.revokeObjectURL(u));
+  }
+  window._furatsBlobUrls = [];
+
+  const embedded = data.embedded_downloads || {};
   const urls = data.download_urls || {};
-  $("#download-links").innerHTML = ["pdf", "docx", "md", "zip"]
-    .filter((k) => urls[k])
-    .map((k) => `<a class="dl-link" href="${esc(urls[k])}" download>Download ${k.toUpperCase()}</a>`)
-    .join("");
+  dlContainer.innerHTML = "";
+  ["pdf", "docx", "md", "zip"].forEach((k) => {
+    const a = document.createElement("a");
+    a.className = "dl-link";
+    a.textContent = `Download ${k.toUpperCase()}`;
+    if (embedded[k] && embedded[k].b64) {
+      const bin = atob(embedded[k].b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: embedded[k].mime || "application/octet-stream" });
+      const blobUrl = URL.createObjectURL(blob);
+      window._furatsBlobUrls.push(blobUrl);
+      a.href = blobUrl;
+      a.download = embedded[k].filename || `DamnYourATS_${data.run_id || "resume"}.${k}`;
+      dlContainer.appendChild(a);
+    } else if (urls[k]) {
+      a.href = urls[k];
+      a.download = `DamnYourATS_${data.run_id || "resume"}.${k}`;
+      dlContainer.appendChild(a);
+    }
+  });
 
   $("#resume-output").textContent = data.optimized_markdown || "";
 

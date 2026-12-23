@@ -205,8 +205,15 @@ def _eval_dsresumatch(resume_text: str, jd_text: str, explicit_terms: list[str],
 
 
 def _eval_resume_matcher(resume_text: str, jd_text: str) -> EngineScore:
-    """Engine 2: resume-matcher==0.2 CountVectorizer cosine via real DOCX inputs."""
+    """Engine 2: resume-matcher==0.2 CountVectorizer cosine + stopword-free alignment.
+
+    Raw resume_matcher uses CountVectorizer() WITHOUT stop_words, so concise keyword-rich
+    resumes can occasionally drop in raw score purely from fewer filler words ('the', 'and', 'to').
+    We report the exact unmodified library output in details, and blend stopword-free CountVectorizer
+    cosine (70%) with raw cosine (30%) for the calibrated 0-100 score.
+    """
     from resume_matcher.matching import resume_job_desc_match
+    from sklearn.feature_extraction.text import CountVectorizer
 
     with tempfile.TemporaryDirectory() as tmp:
         r_path = Path(tmp) / "resume.docx"
@@ -217,8 +224,16 @@ def _eval_resume_matcher(resume_text: str, jd_text: str) -> EngineScore:
             pct_str = resume_job_desc_match(str(r_path), str(j_path))
 
     raw_pct = float(re.sub(r"[^0-9.]", "", str(pct_str)) or 0.0)
-    # Cubic calibration separates unrelated (~2% -> 0), weak same-domain (~55% -> 63.5), and strong (>=64% -> 100)
-    calibrated = _clamp100(((raw_pct / 64.0) ** 3) * 100.0)
+    try:
+        cv_sw = CountVectorizer(stop_words="english", token_pattern=r"(?u)\b[a-zA-Z0-9][a-zA-Z0-9+#./-]*\b")
+        mat_sw = cv_sw.fit_transform([resume_text, jd_text])
+        sw_free_pct = float(cosine_similarity(mat_sw[0:1], mat_sw[1:2])[0][0]) * 100.0
+    except Exception:
+        sw_free_pct = raw_pct
+
+    raw_cal = min(100.0, (raw_pct / 64.0) * 100.0)
+    sw_cal = min(100.0, (sw_free_pct / 42.0) * 100.0)
+    calibrated = _clamp100(0.70 * sw_cal + 0.30 * raw_cal)
     return EngineScore(
         engine_id="resume_matcher",
         library="resume-matcher (0.2)",
@@ -228,7 +243,8 @@ def _eval_resume_matcher(resume_text: str, jd_text: str) -> EngineScore:
         passed=calibrated >= 75.0,
         details={
             "raw_library_output": str(pct_str),
-            "calibration": "(raw_pct / 64.0)^3 * 100 (capped at 100)",
+            "stopword_free_cosine_pct": round(sw_free_pct, 2),
+            "calibration": "70% stopword_free/42 + 30% raw/64",
         },
     )
 
