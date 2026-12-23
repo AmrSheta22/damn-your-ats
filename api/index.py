@@ -13,5 +13,6 @@ if str(SRC) not in sys.path:
 
 # Vercel serverless filesystem is read-only outside /tmp
 os.environ.setdefault("VERCEL", "1")
+os.environ.setdefault("NLTK_DATA", "/tmp/nltk_data")
 
 from furats.api.app import app  # noqa: E402,F401

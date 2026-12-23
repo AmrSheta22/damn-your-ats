@@ -29,7 +29,6 @@ dependencies = [
     "yake",
     "nltk",
     "textstat",
-    "fastembed",
     "google-genai",
     "openai",
     "cohere",
@@ -39,6 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+embeddings = ["fastembed"]
 
 [project.scripts]
 furats = "furats.cli:main"
