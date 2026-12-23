@@ -1,0 +1,6 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Damn Your ATS">
+  <rect x="6" y="6" width="52" height="52" rx="12" fill="#111111"/>
+  <path d="M21 46L32 18L43 46" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="25" y1="36" x2="39" y2="36" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+  <line x1="17" y1="49" x2="47" y2="15" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

@@ -1,4 +1,4 @@
-# Damn Your ATS
+# <img src="web/logo.svg" alt="Damn Your ATS" width="28" height="28" align="absmiddle" /> Damn Your ATS
 
 A minimal, single-page tech resume optimizer and ATS benchmark suite built for **real engineering jobs**.
 
