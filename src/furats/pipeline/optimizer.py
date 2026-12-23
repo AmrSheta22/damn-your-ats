@@ -28,6 +28,7 @@ from furats.models import (
     ProviderAttempt,
     StructuredResume,
 )
+from furats.parsers import extract_contact_details
 from furats.pipeline.keyword_intel import extract_keyword_intelligence
 
 
@@ -62,6 +63,59 @@ def _estimate_section_entries(resume_text: str) -> dict[str, int]:
         if cur and date_pat.search(ln):
             counts[cur] += 1
     return counts
+
+
+def _restore_missing_contact_details(original_text: str, candidate: StructuredResume) -> StructuredResume:
+    """Guarantee real email, phone, LinkedIn, and GitHub from the original resume stay verbatim."""
+    found = extract_contact_details(original_text)
+    originals = found["phones"] + found["emails"] + found["linkedin"] + found["github"]
+    if not originals:
+        return candidate
+
+    raw_line = (candidate.contact_line or "").strip()
+    parts = [p.strip() for p in re.split(r"\s*[|•·;]\s*", raw_line) if p.strip()]
+    placeholder_pat = re.compile(
+        r"^(?:\[[^\]]*(?:email|phone|linkedin|github|contact|url|number)[^\]]*\]|(?:your[._-]?email|name)@example\.com|redacted|omitted|n/a)$",
+        re.I,
+    )
+    cleaned_parts: list[str] = [p for p in parts if not placeholder_pat.match(p)]
+
+    # Also drop placeholder example.com emails if the original has a real non-example email
+    orig_real_emails = [e for e in found["emails"] if not e.lower().endswith("@example.com")]
+    if orig_real_emails:
+        cleaned_parts = [p for p in cleaned_parts if "example.com" not in p.lower()]
+
+    cur_joined = " | ".join(cleaned_parts)
+    cur_low = cur_joined.lower()
+    cur_digits = re.sub(r"\D+", "", cur_joined)
+
+    # Remove bare labels like "LinkedIn" or "GitHub" when we are going to insert the real URL
+    def _drop_bare_label(label: str) -> None:
+        nonlocal cleaned_parts
+        cleaned_parts = [p for p in cleaned_parts if p.strip().rstrip(":").lower() != label]
+
+    to_add: list[str] = []
+    for phone in found["phones"]:
+        pd = re.sub(r"\D+", "", phone)
+        if pd and pd not in cur_digits:
+            to_add.append(phone)
+    for email in found["emails"]:
+        if email.lower() not in cur_low:
+            to_add.append(email)
+    for li in found["linkedin"]:
+        if li.lower() not in cur_low:
+            _drop_bare_label("linkedin")
+            to_add.append(li)
+    for gh in found["github"]:
+        if gh.lower() not in cur_low:
+            _drop_bare_label("github")
+            to_add.append(gh)
+
+    if not to_add and len(cleaned_parts) == len(parts):
+        return candidate
+
+    final_parts = cleaned_parts + to_add
+    return candidate.model_copy(update={"contact_line": " | ".join(final_parts)})
 
 
 def _check_resume_completeness(
@@ -156,7 +210,9 @@ def optimize_resume(
         f"You are an expert technical resume writer optimizing a software engineer's resume for classic, "
         f"non-agentic ATS parsers in the {market} market (TF-IDF, BM25, keyword matchers, semantic embeddings). "
         f"STRICT RULES:\n"
-        f"1. MANDATORY FULL PRESERVATION: Keep the candidate's real name, contact info, AND EVERY SINGLE job/experience entry, "
+        f"1. MANDATORY FULL PRESERVATION: Keep the candidate's real name, EXACT contact info (email address, real phone number, "
+        f"LinkedIn URL, and GitHub URL verbatim in contact_line — NEVER omit, redact, or replace with placeholders), "
+        f"AND EVERY SINGLE job/experience entry, "
         f"EVERY SINGLE project, EVERY SINGLE degree/education entry, and ALL certifications/specializations from the original resume. "
         f"NEVER delete, skip, truncate, or merge entries.\n"
         f"2. COHERENT HUMAN-READABLE PROSE ONLY: write natural, crisp, senior-level engineering bullets that a CTO would "
@@ -186,7 +242,21 @@ def optimize_resume(
             + "\n"
         )
 
+    contact_found = extract_contact_details(resume_text)
+    contact_flat = (
+        contact_found["phones"]
+        + contact_found["emails"]
+        + contact_found["linkedin"]
+        + contact_found["github"]
+    )
+    contact_hint = (
+        f"CANDIDATE CONTACT DETAILS (COPY ALL VERBATIM INTO contact_line):\n{' | '.join(contact_flat)}\n\n"
+        if contact_flat
+        else ""
+    )
+
     user_prompt = (
+        f"{contact_hint}"
         f"ORIGINAL CANDIDATE RESUME:\n{resume_text[:7000]}\n\n"
         f"TARGET JOB DESCRIPTION:\n{jd_text[:6000]}\n\n"
         f"{_format_keyword_brief(intel)}"
@@ -208,7 +278,7 @@ def optimize_resume(
     )
     trace.extend(t1)
 
-    best_struct = r1_out.structured_resume
+    best_struct = _restore_missing_contact_details(resume_text, r1_out.structured_resume)
     best_adaptations = r1_out.project_adaptations
     best_md = render_markdown(best_struct)
     best_txt = render_plain_text(best_struct)
@@ -243,7 +313,7 @@ def optimize_resume(
                 "(do not paraphrase, e.g., write 'asynchronous programming', not just 'asynchronous Python'). "
                 "Integrate missing terms naturally inside existing bullets, project descriptions, or the appropriate grouped Skills line. "
                 "Keep prose completely natural and human-readable, keep total length 450-820 words, start bullets with strong action verbs, "
-                "avoid repeating any single keyword > 5 times, preserve ALL candidate identity/dates/companies/projects/education, "
+                "avoid repeating any single keyword > 5 times, preserve ALL candidate identity/contact_line (exact email, real phone number, LinkedIn URL, GitHub URL)/dates/companies/projects/education, "
                 "and NEVER invent fake or unverifiable percentages/numbers not grounded in the original resume."
             )
             r2_user = (
@@ -266,7 +336,7 @@ def optimize_resume(
                     validator=_validate_completeness,
                 )
                 trace.extend(t2)
-                cand_struct = r2_out.structured_resume
+                cand_struct = _restore_missing_contact_details(resume_text, r2_out.structured_resume)
                 # Never let Round 2 drop any job/project/education entry that Round 1 kept
                 lost_entries = (
                     len(cand_struct.experience) < len(best_struct.experience)
@@ -324,6 +394,10 @@ def optimize_resume(
                         error=f"Kept round 1 result: {str(exc)[:180]}",
                     )
                 )
+
+    best_struct = _restore_missing_contact_details(resume_text, best_struct)
+    best_md = render_markdown(best_struct)
+    best_txt = render_plain_text(best_struct)
 
     # 5. Export clean ATS-safe artifacts and verify PDF round-trip extraction
     md_path = out_dir / "optimized_resume.md"
